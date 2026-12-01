@@ -245,7 +245,8 @@ type Game = {
   activeSignals: MarketSignal[];
   intelRecords: IntelRecord[];
   marketQuotes: Record<string, MarketQuoteState>;
-  age31InvestableNet: number | null;
+  retirementNetAtSettlement: number | null;
+  firstRetirementEligibleAge: number | null;
   earlyRetirementQualified: boolean;
   achievementStats: AchievementStats;
   eventOrder: number[];
@@ -270,7 +271,22 @@ const nextPeriodButtonLabel = (game: Pick<Game, "season" | "month">) => game.sea
 const STARTING_AGE = 22;
 const FINAL_AGE = 31;
 const LIFE_YEAR_COUNT = FINAL_AGE - STARTING_AGE;
-const GAME_VERSION = "v1.1.7";
+const GAME_VERSION = "v1.1.8";
+const firstQuarterSteps = ["選職業", "第 1 則情報", "第 2 則情報", "春季結算"] as const;
+
+function FirstQuarterGuide({ step }: { step: number }) {
+  return <nav className="first-quarter-guide" aria-label="第一季引導">
+    <b>第一季進度</b>
+    <ol>{firstQuarterSteps.map((label, index) => <li key={label} aria-current={index === step ? "step" : undefined} data-complete={index < step}>{label}</li>)}</ol>
+  </nav>;
+}
+
+function TradeDecisionButtons({ onTrade, onSkip }: { onTrade: () => void; onSkip: () => void }) {
+  return <div className="period-actions">
+    <button type="button" className="primary" onClick={onTrade}>進券商交易 <span aria-hidden="true">→</span></button>
+    <button type="button" className="period-secondary" onClick={onSkip}>本次不交易，繼續 <span aria-hidden="true">→</span></button>
+  </div>;
+}
 const forewordTitleLines = ["22 歲那年，", "你帶著 30 萬元走進市場。"];
 const forewordTitle = forewordTitleLines.join("\n");
 const forewordParagraphs = [
@@ -947,6 +963,9 @@ const selectAffordableCurrentEvent = (game: Game, deck: GameEvent[]): EventSelec
 const leverageDebtOf = (assets: Position[]) => assets
   .reduce((sum, asset) => sum + (asset.loan ?? 0), 0);
 const investableNetWorth = (game: Pick<Game, "cash" | "debt" | "assets">) => game.cash + game.assets.reduce((sum, asset) => sum + asset.value, 0) - game.debt;
+const canRetireEarly = (game: Game) => game.phase === "summary" && game.annualSummary !== null
+  && game.age < FINAL_AGE - 1 && game.gauges.health > 0
+  && game.annualSummary.endNet >= EARLY_RETIREMENT_TARGET && investableNetWorth(game) >= EARLY_RETIREMENT_TARGET;
 const creditLoanLimit = (game: Pick<Game, "income" | "gauges">) => {
   const incomeWeight = game.income * 1.2;
   const creditWeight = game.gauges.credit * 4000;
@@ -1231,11 +1250,11 @@ const achievementsFor = (game: Game): AchievementResult[] => {
     unlocked: game.phase === "ending" || game.gauges.health <= 0,
   }];
   const careerProgress = `${stats.yearsStarted} 年中完成 ${stats.yearsStarted} 次生路選擇`;
-  const retirementProgress = game.age31InvestableNet ?? investableNetWorth(game);
+  const retirementProgress = game.retirementNetAtSettlement ?? investableNetWorth(game);
   const retirementDistance = Math.max(0, EARLY_RETIREMENT_TARGET - retirementProgress);
   return [
-    { id: "earlyRetirement", title: "提前退休", tier: "傳說", description: "31歲時，可投資淨資產達3,000萬元，並扣除全部負債。", progress: `${game.age31InvestableNet === null ? "目前" : "31歲紀錄"} ${formatMoney(retirementProgress)}${retirementDistance > 0 ? ` · 還差 ${formatMoney(retirementDistance)}` : " · 已達標"}`, unlocked: game.earlyRetirementQualified },
-    { id: "hundredMillionMystery", title: "你是谷癌？", tier: "傳說", description: "最終淨資產突破一億元。", progress: `最終淨資產 ${formatMoney(net)}`, unlocked: completedRun && net > 100000000, hidden: true },
+    { id: "earlyRetirement", title: "提前退休", tier: "傳說", description: "年度結算後，可投資淨資產達3,000萬元並完成退休。", progress: `${game.retirementNetAtSettlement === null ? "目前" : `${game.age} 歲結算`} ${formatMoney(retirementProgress)}${retirementDistance > 0 ? ` · 還差 ${formatMoney(retirementDistance)}` : " · 已達標"}`, unlocked: game.earlyRetirementQualified },
+    { id: "hundredMillionMystery", title: "你是谷癌？", tier: "傳說", description: "最終淨資產突破一億元。", progress: `最終淨資產 ${formatMoney(net)}`, unlocked: (completedRun || game.earlyRetirementQualified) && net > 100000000, hidden: true },
     { id: "retirementWaitingRoom", title: "退休預備席", tier: "史詩", description: "活到31歲，最終淨資產達2,000萬元。", progress: `目前 ${formatMoney(net)}／目標 ${formatMoney(20000000)}`, unlocked: completedRun && net >= 20000000 },
     { id: "marketLegend", title: "市場傳奇", tier: "傳說", description: "活到31歲，最終淨資產達1,000萬元。", progress: `目前 ${formatMoney(net)}／目標 ${formatMoney(10000000)}`, unlocked: completedRun && net >= 10000000 },
     { id: "fiveMillionClub", title: "五百萬俱樂部", tier: "稀有", description: "活到31歲，最終淨資產達500萬元。", progress: `目前 ${formatMoney(net)}／目標 ${formatMoney(5000000)}`, unlocked: completedRun && net >= 5000000 },
@@ -1789,7 +1808,7 @@ function makeGame(characterName = "", requestedSeed = ""): Game {
     familySupportStreak: 0, parttimeStreak: 0, workConsecutiveYears: 0, workTenureProtected: false, workPromoted: false, workBaseIncomeThisYear: 0, income: 0, gauges, assets: [],
     result: null, annualStartNet: startingCash, annualDebtAdded: 0, annualMarketMove: 0, quarterMarketMove: 0, annualSummary: null, wealthHistory: [{ age: STARTING_AGE, netWorth: startingCash }], history: [], surpriseSeen: [], familyEventSeen: [], illnessSeen: [], illnessCooldown: 0,
     activeSignals: [], intelRecords: [], marketQuotes: initialMarketQuotes(),
-    age31InvestableNet: null, earlyRetirementQualified: false, achievementStats: blankAchievementStats(), eventOrder: freshEventOrder(),
+    retirementNetAtSettlement: null, firstRetirementEligibleAge: null, earlyRetirementQualified: false, achievementStats: blankAchievementStats(), eventOrder: freshEventOrder(),
     careerEventCounts: {}, careerEventStats: blankCareerEventStats(), lastCareerEventPeriod: null, hiddenNewsRemaining: 0,
     tradeLockUntilQuarter: 0, investigationCooldownUntilQuarter: 0, publicShoutCount: 0, kolEndorsements: [],
   };
@@ -1973,7 +1992,7 @@ function titleForEnding(game: Game) {
   if (game.specialTrait === "你爸是董座") return ["拎北是天公仔", "因為出身能爽爽賺又能騙吃騙喝是不是很爽 哈哈!!!"];
   if (game.gauges.health <= 0) return ["健康破產", "市場還沒收盤，身體先替你強制平倉。人生不等下一季，也不接受展期。"];
   if (net <= FINANCIAL_FAILURE_NET_WORTH) return ["財務斷頭", "現金流與信用同時失守，市場替你按下了人生的強制停損。"];
-  if (game.earlyRetirementQualified) return ["提前退休", "31 歲，可投資淨資產突破三千萬元。你終於可以把鬧鐘和看盤軟體一起關掉。"];
+  if (game.earlyRetirementQualified) return ["提前退休", `${game.age} 歲，可投資淨資產達到三千萬元。你終於可以把鬧鐘和看盤軟體一起關掉。`];
   if (net >= 20000000) return ["退休預備席", "離三千萬只差最後一段行情。你還不能關掉鬧鐘，但已經可以先挑退休後要用的鈴聲。"];
   if (net >= 10000000) return ["差一點上岸", "離三千萬還有距離，但你已經把迷茫換成了一大段選擇權。"];
   if (net >= 3000000) return ["半自由人生", "還不能退休，但至少不必為每一次市場震盪改寫履歷。"];
@@ -2561,7 +2580,7 @@ export default function Home() {
   }
 
   function chooseEventOption(choice: Choice) {
-    if (marketAccessLocked || currentNewsHidden) return;
+    if (!game || game.result || marketAccessLocked || currentNewsHidden) return;
     if (choice.action === "reduce") {
       if (game?.specialTrait === "紙手體質") {
         resolveChoice(choice, 1);
@@ -2571,9 +2590,6 @@ export default function Home() {
       return;
     }
     resolveChoice(choice);
-    if (currentEventTarget && brokerCategoryOrder.includes(currentEventTarget.category)) setBrokerCategory(currentEventTarget.category);
-    setBrokerNotice(null);
-    setBrokerOpen(true);
   }
 
   function acceptChairmanTip() {
@@ -2700,10 +2716,16 @@ export default function Home() {
   }
 
   function continueAfterResult() {
-    if (!game?.result) return;
-    setGame({ ...game, result: null });
+    if (!game?.result || marketAccessLocked || brokerOpen) return;
+    if (currentEventTarget && brokerCategoryOrder.includes(currentEventTarget.category)) setBrokerCategory(currentEventTarget.category);
+    setBrokerNewsHidden(false);
     setBrokerNotice(null);
     setBrokerOpen(true);
+  }
+
+  function skipTradingAfterResult() {
+    if (!game?.result || marketAccessLocked || brokerOpen) return;
+    finishMarketDecision(game);
   }
 
   function processHiddenNews() {
@@ -2738,10 +2760,14 @@ export default function Home() {
 
   function closeBrokerMonth() {
     if (!game || !brokerOpen) return;
+    finishMarketDecision(game);
+  }
+
+  function finishMarketDecision(source: Game) {
     setBrokerOpen(false);
     setBrokerNewsHidden(false);
     setBrokerNotice(null);
-    advanceMarketMonth(game, true);
+    advanceMarketMonth(source, true);
   }
 
   function settleQuarterMarkets(secondMonthGame: Game, thirdMonthMove: ReturnType<typeof applyMonthlyMarketMove>, hiddenSurprise = false) {
@@ -3598,7 +3624,7 @@ export default function Home() {
       const cost = Math.min(Math.max(0, game.cash), Math.max(20000, Math.round(game.income * .05 / 1000) * 1000));
       next.cash -= cost;
       next.gauges.family = clamp(next.gauges.family + 7);
-      next.gauges.stress = clamp(next.gauges.stress + 2);
+      next.gauges.stress = clamp(next.gauges.stress + 1);
       next.gauges.credit = clamp(next.gauges.credit + 1);
       historyTitle = `你出錢支援「${familyEvent.title}」`;
     } else {
@@ -3681,15 +3707,12 @@ export default function Home() {
     const annualEndNetWorth = netWorth(nextBase);
     nextBase = {
       ...nextBase,
+      firstRetirementEligibleAge: current.firstRetirementEligibleAge ?? (gauges.health > 0 && annualEndNetWorth >= EARLY_RETIREMENT_TARGET ? Math.min(FINAL_AGE, current.age + 1) : null),
       wealthHistory: [
         ...(current.wealthHistory?.length ? current.wealthHistory : [{ age: STARTING_AGE, netWorth: 300000 }]),
         { age: Math.min(FINAL_AGE, current.age + 1), netWorth: annualEndNetWorth },
       ],
     };
-    if (current.age === FINAL_AGE - 1) {
-      const age31InvestableNet = investableNetWorth(nextBase);
-      nextBase = { ...nextBase, age31InvestableNet, earlyRetirementQualified: age31InvestableNet >= EARLY_RETIREMENT_TARGET };
-    }
     const summary: AnnualSummary = {
       startNet: current.annualStartNet,
       endNet: annualEndNetWorth,
@@ -3725,6 +3748,18 @@ export default function Home() {
     setGame(yearClosed);
   }
 
+  function retireEarly() {
+    setGame((current) => current && canRetireEarly(current) ? {
+      ...current,
+      age: current.age + 1,
+      phase: "ending",
+      result: null,
+      annualSummary: null,
+      retirementNetAtSettlement: investableNetWorth(current),
+      earlyRetirementQualified: true,
+    } : current);
+  }
+
   function startNextYear() {
     if (!game) return;
     if (netWorth(game) <= FINANCIAL_FAILURE_NET_WORTH || game.gauges.health <= 0) {
@@ -3732,7 +3767,9 @@ export default function Home() {
       return;
     }
     if (game.age >= FINAL_AGE - 1) {
-      setGame({ ...game, age: FINAL_AGE, phase: "ending", annualSummary: null });
+      const retirementNetAtSettlement = game.annualSummary?.endNet ?? investableNetWorth(game);
+      setGame({ ...game, age: FINAL_AGE, phase: "ending", annualSummary: null, retirementNetAtSettlement,
+        earlyRetirementQualified: retirementNetAtSettlement >= EARLY_RETIREMENT_TARGET && investableNetWorth(game) >= EARLY_RETIREMENT_TARGET });
       return;
     }
     const nextYear: Game = {
@@ -3916,6 +3953,13 @@ export default function Home() {
     .sort((left, right) => left - right);
   const incomeChoiceUsed = game.lastIncomeChoiceYear === game.year;
   const incomeChoiceRequired = game.phase === "season" && game.gauges.health > 0 && !incomeChoiceUsed;
+  const firstQuarter = game.year === 1 && game.season === 0 && game.phase === "season" && game.gauges.health > 0;
+  const firstQuarterStep = incomeChoiceRequired ? 0 : quarterReport || quarterSurprise || illnessEvent ? 3 : game.month + 1;
+  const retirementAvailable = canRetireEarly(game);
+  const workaholic = game.specialTrait === "工作狂";
+  const workSalary = annualCareerIncome(rankedWorkIncome(game.parttimeStreak + 1, game.workPromoted), game.specialTrait);
+  const annualWorkHealthCost = workHealthCost((game.workConsecutiveYears ?? 0) + 1) + (game.workPromoted ? 1 : 0) + (workaholic ? 1 : 0);
+  const annualWorkStressCost = 8 + (game.workPromoted ? 3 : 0) + (workaholic ? 2 : 0);
   const surprisePosition = quarterSurprise?.targetId ? game.assets.find((asset) => asset.id === quarterSurprise.targetId) : undefined;
   const surpriseAvailableCash = Math.max(0, game.cash);
   const surpriseMinimumAdd = 3000;
@@ -4037,10 +4081,12 @@ export default function Home() {
           <nav className="progress" aria-label="四季進度">
             {seasons.map((seasonName, index) => <span key={seasonName} className={game.phase === "season" && game.season === index ? "active" : game.phase === "summary" || game.phase === "ending" || (game.phase === "season" && game.season > index) ? "done" : ""}>{seasonName}季</span>)}
           </nav>
+          {firstQuarter && !incomeChoiceRequired && <FirstQuarterGuide step={firstQuarterStep} />}
 
           {game.phase === "ending" || game.gauges.health <= 0 ? <article className="event-card ending-card">
-            <p className="eyebrow green">{game.gauges.health <= 0 ? `${game.age} 歲 · 健康歸零 · 提前結束` : financialEnding ? `${game.age} 歲 · 償債能力失守 · 提前結束` : `${FINAL_AGE} 歲 · 第一階段人生結算`}</p><h1>{ending[0]}</h1><p className="lede">{ending[1]}</p>
+            <p className="eyebrow green">{game.gauges.health <= 0 ? `${game.age} 歲 · 健康歸零 · 提前結束` : financialEnding ? `${game.age} 歲 · 償債能力失守 · 提前結束` : game.earlyRetirementQualified ? `${game.age} 歲 · 提前退休結算` : `${game.age} 歲 · 第一階段人生結算`}</p><h1>{ending[0]}</h1><p className="lede">{ending[1]}</p>
             <div className="ending-number"><span>最終淨資產</span><b>{formatMoney(netWorth(game))}</b></div>
+            {game.firstRetirementEligibleAge !== null && <p className="retirement-milestone">首次達到退休門檻 · {game.firstRetirementEligibleAge} 歲</p>}
             <WealthHistoryChart game={game} />
             <div className="ending-grid"><div><span>現金</span><b>{formatMoney(game.cash)}</b></div><div><span>投資資產</span><b>{formatMoney(totalAssets)}</b></div><div><span>負債</span><b>{formatMoney(game.debt)}</b></div><div><span>投資知識</span><b>{game.gauges.knowledge}</b></div></div>
             {game.gauges.health <= 0 && <section className="health-ending-review" aria-labelledby="health-review-title">
@@ -4087,7 +4133,14 @@ export default function Home() {
               {game.specialTrait === "記帳強迫症" && game.age < FINAL_AGE - 1 && <div><span>下一年度預估生活費 · 已減免 8%</span><b>{formatMoney(game.annualSummary.nextLivingCost)}</b></div>}
               <div><span>年末淨資產</span><b>{formatMoney(game.annualSummary.endNet)}</b></div>
             </div>
-            <button className="primary" onClick={startNextYear}>{game.age >= FINAL_AGE - 1 ? "查看人生結局" : `迎接 ${game.age + 1} 歲`} <span>→</span></button>
+            {retirementAvailable ? <section className="retirement-decision" aria-label="提前退休選擇">
+              <h2>{game.age + 1} 歲達到退休門檻</h2>
+              <p>扣除生活費與負債後，可投資淨資產為 {formatMoney(game.annualSummary.endNet)}。你可以現在結算，也可以繼續挑戰到 31 歲。</p>
+              <div className="period-actions">
+                <button type="button" className="primary" onClick={retireEarly}>現在退休 <span aria-hidden="true">→</span></button>
+                <button type="button" className="period-secondary" onClick={startNextYear}>繼續遊玩 <span aria-hidden="true">→</span></button>
+              </div>
+            </section> : <button className="primary" onClick={startNextYear}>{game.age >= FINAL_AGE - 1 ? "查看人生結局" : `迎接 ${game.age + 1} 歲`} <span>→</span></button>}
           </article> : quarterReport ? <article className={`event-card result-card tone-${quarterReport.tone}`}>
             <p className="eyebrow green">{quarterReport.eyebrow}</p><div className="result-symbol">{quarterReport.tone === "good" ? "↗" : quarterReport.tone === "bad" ? "↘" : "→"}</div><h1>{quarterReport.title}</h1><p className="lede">{quarterReport.body}</p><div className="delta-list">{quarterReport.deltas.map((delta) => <span className={deltaClassName(delta)} key={delta}>{delta}</span>)}</div><details className="result-calculation"><summary>查看計算詳情</summary><div className="result-detail">{quarterReport.detail}</div></details><button className="primary" onClick={continueAfterQuarterReport}>{nextPeriodButtonLabel(game)} <span>→</span></button>
           </article> : quarterSurprise?.outcome ? <article className={`event-card result-card surprise-result tone-${quarterSurprise.outcome.tone}`}>
@@ -4128,7 +4181,9 @@ export default function Home() {
             <p className="lede">{marketAccessLocked ? `目前尚餘 ${Math.max(1, game.tradeLockUntilQuarter - currentQuarter)} 季市場權限鎖定。新聞與季末突發消息仍會在背景影響價格，持倉也會照常漲跌。` : "標的、方向與情報全部隱藏；消息仍會在背景影響價格。你仍可進入券商，只能依既有資訊自行交易。"}</p>
             <button className="primary" onClick={processHiddenNews}>{marketAccessLocked ? "讓本次行情在背景結算" : "進入券商，自行判斷"} <span>→</span></button>
           </article> : game.result ? <article className={`event-card result-card tone-${game.result.tone}`}>
-            <p className="eyebrow green">{periodLabel(game)} · 第 {game.month + 1} 次事件 · {game.result.eyebrow}</p><div className="result-symbol">{game.result.tone === "good" ? "↗" : game.result.tone === "bad" ? "↘" : "→"}</div><h1>{game.result.title}</h1><p className="lede">{game.result.body}</p><div className="delta-list">{game.result.deltas.map((delta) => <span className={deltaClassName(delta)} key={delta}>{delta}</span>)}</div><details className="result-calculation"><summary>查看計算詳情</summary><div className="result-detail">{game.result.detail}</div></details><button className="primary" onClick={continueAfterResult}>進入本次券商 APP <span>→</span></button>
+            <p className="eyebrow green">{periodLabel(game)} · 第 {game.month + 1} 次事件 · {game.result.eyebrow}</p><div className="result-symbol">{game.result.tone === "good" ? "↗" : game.result.tone === "bad" ? "↘" : "→"}</div><h1>{game.result.title}</h1><p className="lede">{game.result.body}</p><div className="delta-list">{game.result.deltas.map((delta) => <span className={deltaClassName(delta)} key={delta}>{delta}</span>)}</div>
+            <TradeDecisionButtons onTrade={continueAfterResult} onSkip={skipTradingAfterResult} />
+            {game.result.eyebrow !== "情報查證" && <details className="result-calculation"><summary>查看計算詳情</summary><div className="result-detail">{game.result.detail}</div></details>}
           </article> : currentEvent && <article className="event-card">
             <p className="eyebrow green">{game.age} 歲 · {periodLabel(game)}第 {game.month + 1} 次事件 · {currentEvent.tag}</p>
             {currentEventTargets.length > 0 && <div className="event-impact-tag event-impact-pair">
@@ -4137,7 +4192,9 @@ export default function Home() {
             </div>}
             {currentAdvisorSignal && <div className={`advisor-signal-card advisor-${currentAdvisorSignal.claimedDirection}`}><span>{currentAdvisorSignal.claimedDirection === "bullish" ? "老師喊多 ↗" : "老師喊空 ↘"}</span><b>{currentAdvisorSignal.label} · 參考命中率 {Math.round(currentAdvisorSignal.accuracy * 100)}%</b><small>{currentAdvisorSignal.warning}</small></div>}
             <div className={`event-lens-effect lens-${currentEvent.lensIndex}`}><span>{currentEvent.title.split("｜").at(-1)}</span><b>{currentEvent.lensEffect.label}</b><small>{currentEvent.lensEffect.detail}</small></div>
-            <h1>{currentEvent.title}</h1><p className="lede">{currentEvent.body}</p><div className="quote">「{currentEvent.quote}」<span>— {currentEvent.source}</span></div><p className="question">主要標的影響較強、可延續 {currentEvent.lensEffect.primaryDurationBonusMonths ? "2～3" : "1～2"} 季；{currentEvent.marketScope ? `${marketScopeLabel(currentEvent.marketScope)}也會受到較弱的 1 季擴散影響。` : "連動標的影響較弱且只維持 1 季。"}判讀後，再到券商 APP 自由買賣。</p><div className="choices">
+            <h1>{currentEvent.title}</h1><p className="lede">{currentEvent.body}</p><div className="quote">「{currentEvent.quote}」<span>— {currentEvent.source}</span></div><p className="question">主要標的影響較強、可延續 {currentEvent.lensEffect.primaryDurationBonusMonths ? "2～3" : "1～2"} 季；{currentEvent.marketScope ? `${marketScopeLabel(currentEvent.marketScope)}也會受到較弱的 1 季擴散影響。` : "連動標的影響較弱且只維持 1 季。"}判讀後，由你決定要不要交易。</p>
+            {firstQuarter && game.month === 0 && <ul className="first-intel-guide" aria-label="情報選項速讀"><li><b>A 查證</b> 花 {formatMoney(INTEL_RESEARCH_COST)} 換較清楚的情報</li><li><b>B 觀察</b> 免費休息、恢復健康</li><li><b>C 跟上流量</b> 先賺現金，付出健康和知識</li></ul>}
+            <div className="choices">
               {currentChoices.map((choice, index) => {
                 const moneyHint = choiceMoneyHint(game, choice);
                 return <button key={choice.label} onClick={() => chooseEventOption(choice)}>
@@ -4172,7 +4229,7 @@ export default function Home() {
               <p>{currentMarketIntel.map((item) => `「${item.target.name}」`).join("、")}；各標的價格與情報徽章可在下方查看。</p>
             </article>}</> : <p>沒有標的焦點；可以回到情報庫查看過去線索。</p>}</div>
           </div>
-          {game.result && <details className={`broker-result-summary tone-${game.result.tone}`} open>
+          {game.result && <details className={`broker-result-summary tone-${game.result.tone}`}>
             <summary><span>{game.result.eyebrow}</span><b>{game.result.title}</b><i>展開／收合</i></summary>
             <p>{game.result.body}</p><div className="delta-list">{game.result.deltas.map((delta) => <span className={deltaClassName(delta)} key={delta}>{delta}</span>)}</div>
             {game.result.eyebrow !== "情報查證" && <small>{game.result.detail}</small>}
@@ -4284,6 +4341,7 @@ export default function Home() {
         <section className="decision-dialog income-choice-dialog" role="dialog" aria-modal="true" aria-labelledby="income-choice-title">
           <p className="eyebrow green">第 {game.year} 年 · 專業韭菜生存計畫</p>
           <h2 id="income-choice-title">今年要靠什麼活？</h2>
+          {firstQuarter && <FirstQuarterGuide step={0} />}
           <p>本年固定生活費為 {formatMoney(annualLivingCost(game.year, game.specialTrait))}{game.specialTrait === "記帳強迫症" ? "（記帳強迫症已減少 8%）" : ""}，收入會在年度結算時入帳。每年必須選擇一次，選定後不能反悔。</p>
           <div className="income-finance-grid" aria-label="目前財務狀況">
             <div><i aria-hidden="true">＄</i><span>現金</span><b>{formatMoney(game.cash)}</b></div>
@@ -4308,10 +4366,16 @@ export default function Home() {
             </div>
           </section>
           <div className="income-path-list">
-            <button onClick={() => chooseIncomePath("kol")}><span>A</span><b>投資KOL</b><small>{game.year === 1 ? `職業更新為投資KOL · 冷啟動期 · 收入 0～${game.specialTrait === "工作狂" ? "10.8" : "10"} 萬 · 小爆紅機率約 12%${game.specialTrait === "工作狂" ? " · 健康額外 −1、壓力 +2" : ""}` : `職業更新為投資KOL · 收入上限 ${formatMoney(kolAnnualIncomeCap(game.specialTrait))} · 目前好結果機率約 ${Math.round(kolSuccessChance(game) * 100)}% · 連動知識、去年判讀戰績、聲量與壓力${game.specialTrait === "工作狂" ? " · 健康額外 −1、壓力 +2" : ""}`}</small></button>
-            <button onClick={() => chooseIncomePath("family")}><span>B</span><b>無業</b><small>職業更新為無業 · 接受家裡資助；目前核准率約 {Math.round(familySupportChance(game) * 100)}% · 若遭拒會改接24萬元臨時零工、家庭關係 −6、健康 −3、壓力 +8</small></button>
-            <button onClick={() => chooseIncomePath("parttime")}><span>C</span><b>{game.workPromoted ? "麥當當值班主管" : "麥當當員工"}</b><small>職業更新為{game.workPromoted ? "麥當當值班主管" : "麥當當員工"} · {game.workTenureProtected ? `永久年資已保留 · 目前 ${game.parttimeStreak} 年` : `目前工作年資 ${game.parttimeStreak} 年 · 滿3年永久保留`} · 已連續工作 ${game.workConsecutiveYears ?? 0} 年 · 本次年薪 {formatMoney(annualCareerIncome(rankedWorkIncome(game.parttimeStreak + 1, game.workPromoted), game.specialTrait))} · 本次健康 −{workHealthCost((game.workConsecutiveYears ?? 0) + 1) + (game.workPromoted ? 1 : 0) + (game.specialTrait === "工作狂" ? 1 : 0)}、壓力 +{8 + (game.workPromoted ? 3 : 0) + (game.specialTrait === "工作狂" ? 2 : 0)}{game.workPromoted ? " · 每季固定少看1則新聞" : ""}</small></button>
+            <button onClick={() => chooseIncomePath("kol")}><span>A</span><b>投資KOL</b><small>{game.year === 1 ? `年收入 0～${workaholic ? "10.8" : "10"} 萬 · 壓力 +${workaholic ? "4～10" : "2～8"}` : `年收入上限 ${formatMoney(kolAnnualIncomeCap(game.specialTrait))} · 壓力 ${workaholic ? "−2～+10" : "−4～+8"}`}{workaholic ? " · 健康 −1" : " · 健康不變"}</small></button>
+            <button onClick={() => chooseIncomePath("family")}><span>B</span><b>無業／家裡資助</b><small>核准約 {Math.round(familySupportChance(game) * 100)}% · 通過可領 {formatMoney(familySupportAmount(game))} · 遭拒接 24 萬零工、健康 −3、壓力 +8</small></button>
+            <button onClick={() => chooseIncomePath("parttime")}><span>C</span><b>{game.workPromoted ? "麥當當值班主管" : "麥當當員工"}</b><small>年薪 {formatMoney(workSalary)} · 健康 −{annualWorkHealthCost}、壓力 +{annualWorkStressCost}</small></button>
           </div>
+          <details className="income-path-details">
+            <summary>查看職業與年資詳情</summary>
+            <p><b>投資KOL</b> {game.year === 1 ? "第一年是冷啟動期，小爆紅機率約 12%。" : `目前好結果機率約 ${Math.round(kolSuccessChance(game) * 100)}%，受知識、去年判讀、聲量和壓力影響。`}</p>
+            <p><b>家裡資助</b> 通過後不計入負債，壓力 +2；遭拒時家庭關係 −6。連續申請會降低下次的核准率。</p>
+            <p><b>麥當當</b> {game.workTenureProtected ? `已永久保留 ${game.parttimeStreak} 年年資` : `目前年資 ${game.parttimeStreak} 年，滿 3 年永久保留`}；已連續工作 {game.workConsecutiveYears ?? 0} 年。{game.workPromoted && "值班主管每季固定少看一則新聞。"}</p>
+          </details>
         </section>
       </div>}
       {incomeNotice && game.gauges.health > 0 && <div className="decision-overlay income-notice-overlay" role="presentation">
@@ -4349,7 +4413,7 @@ export default function Home() {
           <div className="family-event-quote">「{familyEvent.quote}」</div>
           <div className="family-choice-list">
             <button onClick={() => resolveFamilyEvent("time")}><b>花時間陪伴處理</b><small>支出少量現金、家庭關係 +10、壓力 −3、健康 +2</small></button>
-            <button onClick={() => resolveFamilyEvent("money")}><b>出錢支援家裡</b><small>支出較多現金、家庭關係 +7、壓力 +2、信用 +1</small></button>
+            <button onClick={() => resolveFamilyEvent("money")}><b>出錢支援家裡</b><small>支出較多現金、家庭關係 +7、壓力 +1、信用 +1</small></button>
             <button className="family-decline" onClick={() => resolveFamilyEvent("decline")}><b>工作優先，先婉拒</b><small>保住現金、家庭關係 −8、壓力 +4</small></button>
           </div>
         </section>

@@ -1,4 +1,4 @@
-// Offline v1.1.7 release checks plus v1.1.6 rare-trait regression checks.
+// Offline release checks for v1.1.6 through v1.1.8.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
@@ -10,11 +10,10 @@ const wiki = fs.readFileSync("WIKI.md", "utf8");
 const readme = fs.readFileSync("README.md", "utf8");
 const parsed = ts.createSourceFile("page.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const home = parsed.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "Home");
-const incomeHandler = home.body.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "chooseIncomePath").getText(parsed);
-const healthHandler = home.body.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "closeQuarterWithHealthCheck").getText(parsed);
+const homeHandler = (name) => home.body.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === name).getText(parsed);
 const prefix = source.slice(0, home.getStart(parsed));
 const moduleSource = `${prefix}
-export { makeGame, familySupportAmount, chairmanTipSeasonsFor, isChairmanTipPeriod, createChairmanTip, achievementsFor, titleForEnding, specialTraitSlots, GAME_VERSION, seededInitialGauge, initialGaugeRanges, brokerCatalog };
+export { makeGame, familySupportAmount, chairmanTipSeasonsFor, isChairmanTipPeriod, createChairmanTip, achievementsFor, titleForEnding, specialTraitSlots, GAME_VERSION, seededInitialGauge, initialGaugeRanges, brokerCatalog, canRetireEarly };
 export function runIncome(initial, path, roll) {
   const game = initial;
   let result = initial, notice = null;
@@ -22,7 +21,7 @@ export function runIncome(initial, path, roll) {
   const setGame = next => { result = next; };
   const setIncomeNotice = next => { notice = next; };
   const trackAnonymous = () => {};
-  ${incomeHandler}
+  ${homeHandler("chooseIncomePath")}
   chooseIncomePath(path);
   return { game: result, notice };
 }
@@ -33,8 +32,50 @@ export function runQuarterHealth(initial, roll) {
   const advanceClosedMonth = next => { result = next; };
   const setIllnessEvent = () => {};
   const setIllnessNotice = () => {};
-  ${healthHandler}
+  ${homeHandler("closeQuarterWithHealthCheck")}
   closeQuarterWithHealthCheck({ ...initial, illnessCooldown: 1 });
+  return result;
+}
+export function runAnnualSettlement(initial, decision) {
+  let game = initial;
+  const setGame = next => { game = typeof next === 'function' ? next(game) : next; };
+  const setFamilyEvent = () => {};
+  const trackAnonymous = () => {};
+  ${["finishYear", "startNextYear", "retireEarly"].map(homeHandler).join("\n")}
+  if (game.phase !== 'summary') finishYear();
+  if (decision === 'retire') retireEarly();
+  if (decision === 'continue') startNextYear();
+  return game;
+}
+export function runTradeDecision(initial, trade) {
+  let game = initial, brokerOpen = false, report = null, surprise = null;
+  const marketAccessLocked = false, currentEventTarget = null;
+  const setGame = next => { game = next; };
+  const setBrokerOpen = open => { brokerOpen = open; };
+  const setBrokerNewsHidden = () => {};
+  const setBrokerNotice = () => {};
+  const setBrokerCategory = () => {};
+  const setQuarterReport = next => { report = next; };
+  const setQuarterSurprise = next => { surprise = next; };
+  ${["continueAfterResult", "skipTradingAfterResult", "closeBrokerMonth", "finishMarketDecision", "advanceMarketMonth", "settleQuarterMarkets"].map(homeHandler).join("\n")}
+  if (trade) {
+    continueAfterResult();
+    if (!brokerOpen) throw new Error('Trade option did not open the broker');
+    closeBrokerMonth();
+  } else {
+    skipTradingAfterResult();
+  }
+  return { game, brokerOpen, report, surprise };
+}
+export function runFamilyEvent(initial, choice) {
+  const familyEvent = { id:'release-check', title:'家庭事件' };
+  const game = initial;
+  let result = initial;
+  const setGame = next => { result = next; };
+  const setFamilyEvent = () => {};
+  const trackAnonymous = () => {};
+  ${homeHandler("resolveFamilyEvent")}
+  resolveFamilyEvent(choice);
   return result;
 }`;
 
@@ -72,6 +113,70 @@ test("current version is synchronized and the v1.1.6 public release note stays i
     assert(!readme.includes(spoiler), `README leaked ${spoiler}`);
     assert(!wiki.includes(spoiler), `WIKI leaked ${spoiler}`);
   }
+});
+
+test("year-end retirement requires 30 million after expenses and offers retirement or another year", () => {
+  const start = game.makeGame("", "V118-RETIREMENT");
+  Object.assign(start, { age: 27, year: 6, income: 0, specialTrait: null, cash: 31000000, assets: [], debt: 0, familyDebt: 0 });
+  start.gauges = { ...start.gauges, health: 80, stress: 20 };
+  const trial = game.runAnnualSettlement(start);
+  const cashAtThreshold = 30000000 + trial.annualSummary.livingCost;
+  const below = game.runAnnualSettlement({ ...start, cash: cashAtThreshold - 1 });
+  assert.equal(game.canRetireEarly(below), false);
+  assert.equal(game.runAnnualSettlement(below, "retire"), below);
+
+  const eligible = game.runAnnualSettlement({ ...start, cash: cashAtThreshold });
+  assert.equal(eligible.annualSummary.endNet, 30000000);
+  assert.equal(eligible.firstRetirementEligibleAge, 28);
+  assert.equal(game.canRetireEarly(eligible), true);
+  assert.equal(game.canRetireEarly({ ...eligible, gauges: { ...eligible.gauges, health: 0 } }), false);
+  const retired = game.runAnnualSettlement(eligible, "retire");
+  assert.equal(retired.phase, "ending");
+  assert.equal(retired.age, 28);
+  assert.equal(retired.retirementNetAtSettlement, 30000000);
+  assert.equal(game.titleForEnding(retired)[0], "提前退休");
+  assert.match(game.titleForEnding(retired)[1], /28 歲/);
+  assert.equal(game.achievementsFor(retired).find(({ id }) => id === "earlyRetirement").unlocked, true);
+  assert.equal(game.achievementsFor(retired).find(({ id }) => id === "marketLegend").unlocked, false);
+
+  const continued = game.runAnnualSettlement(eligible, "continue");
+  assert.equal(continued.phase, "season");
+  assert.equal(continued.age, 28);
+  assert.equal(continued.firstRetirementEligibleAge, 28);
+  assert.equal(continued.earlyRetirementQualified, false);
+  const normalEnding = game.runAnnualSettlement({ ...eligible, age: 30, year: 9 }, "continue");
+  assert.equal(normalEnding.age, 31);
+  assert.equal(normalEnding.phase, "ending");
+  assert.equal(normalEnding.earlyRetirementQualified, true);
+});
+
+test("skipping trading matches an empty broker visit and still includes the quarterly surprise", () => {
+  let surpriseSeen = false;
+  let normalReportSeen = false;
+  for (let index = 0; index < 24; index += 1) {
+    const start = game.makeGame("", `V118-SKIP-${index}`);
+    const assets = [{ id: "test-etf", category: "ETF", name: "00午靈", cost: 10000, value: 10000, loan: 0 }];
+    for (const month of [0, 1]) {
+      const withResult = { ...start, assets, month, result: { title: "觀察" } };
+      const skipped = game.runTradeDecision(withResult, false);
+      assert.deepEqual(skipped, game.runTradeDecision(withResult, true));
+      assert.equal(skipped.brokerOpen, false);
+      assert.notEqual(skipped.game.assets[0].value, assets[0].value);
+      surpriseSeen ||= Boolean(skipped.surprise);
+      normalReportSeen ||= Boolean(skipped.report);
+    }
+  }
+  assert(surpriseSeen && normalReportSeen);
+});
+
+test("family financial support adds one stress point while retaining its other effects", () => {
+  const gameState = game.makeGame("", "V118-FAMILY");
+  Object.assign(gameState, { cash: 300000, income: 480000, gauges: { ...gameState.gauges, family: 55, stress: 20, credit: 60 } });
+  const result = game.runFamilyEvent(gameState, "money");
+  assert.equal(result.cash, 276000);
+  assert.equal(result.gauges.stress, 21);
+  assert.equal(result.gauges.family, 62);
+  assert.equal(result.gauges.credit, 61);
 });
 
 test("pressure-heavy starts at base stress plus twenty and stays deterministic", () => {

@@ -546,3 +546,34 @@ button:focus-visible{outline:3px solid rgba(111,125,247,.42);outline-offset:3px}
   .chairman-direction{grid-template-columns:1fr}
   .chairman-direction>span{grid-row:auto;justify-self:start}
 }
+
+/* First-quarter guidance and decisions */
+.first-quarter-guide{padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:#101626;color:var(--muted)}
+.first-quarter-guide>b{display:block;margin-bottom:7px;font-size:12px;color:var(--ink)}
+.first-quarter-guide ol{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0;padding:0;list-style:none}
+.first-quarter-guide li{display:grid;place-items:center;min-height:32px;padding:4px 3px;border:1px solid transparent;border-radius:7px;background:#171e31;font-size:11px;line-height:1.4;text-align:center}
+.first-quarter-guide li[data-complete="true"]{color:#8cc2b8}
+.first-quarter-guide li[aria-current="step"]{border-color:#3e9688;background:#1c393b;color:#a8f1e0;font-weight:800}
+.stage>.first-quarter-guide{margin-bottom:12px}
+.income-choice-dialog>.first-quarter-guide{margin:14px 0 12px}
+.income-path-details{margin-top:12px;color:var(--muted);font-size:12px;line-height:1.6}
+.income-path-details summary{color:var(--ink);cursor:pointer}
+.income-path-details p{margin:8px 0 0}
+.first-intel-guide{display:grid;gap:5px;margin:12px 0;padding:11px 13px;border:1px solid var(--line);border-radius:10px;background:#141b2b;color:var(--muted);font-size:12px;line-height:1.5;list-style:none}
+.first-intel-guide b{margin-right:6px;color:var(--ink)}
+.period-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:18px 0 12px}
+.period-actions>.primary,.period-actions>.period-secondary{width:100%;min-width:0;min-height:48px;margin:0}
+.period-secondary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:#131a2b;color:var(--ink);font-weight:800;text-align:left;cursor:pointer}
+.period-secondary:hover,.period-secondary:focus-visible{border-color:var(--green);background:#1a2636}
+.retirement-decision{margin-top:20px;padding:16px;border:1px solid #3e9688;border-radius:12px;background:rgba(67,220,192,.08);text-align:left}
+.retirement-decision h2{margin:0 0 6px;color:var(--green);font-size:20px}
+.retirement-decision p,.retirement-milestone{color:var(--muted);font-size:13px;line-height:1.55}
+.retirement-decision .period-actions{margin-bottom:0}
+.retirement-milestone{margin:12px 0 0;text-align:center}
+@media(max-width:620px){
+  .stage>.first-quarter-guide{position:sticky;top:58px;z-index:3}
+  .first-quarter-guide{padding:8px}
+  .first-quarter-guide ol{gap:3px}
+  .first-quarter-guide li{font-size:10px}
+  .period-actions{grid-template-columns:1fr}
+}
