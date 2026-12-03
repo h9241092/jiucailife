@@ -29,7 +29,7 @@ function compile(source, dependencies) {
 
 const catalog = compile(catalogSource, {});
 const moduleSource = `${pageSource.slice(0, home.getStart(parsed))}
-export { brokerCatalog, eventTargetsForEvent, createMarketIntel, makeGame, marketScopeCategories, marketScopeLabel };`;
+export { brokerCatalog, eventTargetsForEvent, createMarketIntel, makeGame, marketScopeCategories, marketScopeLabel, lifeChoicesForEvent };`;
 const gameApi = compile(moduleSource, {
   "./event-catalog": catalog,
   "react/jsx-runtime": { jsx: () => null, jsxs: () => null },
@@ -48,7 +48,54 @@ test("only audited system-wide topics carry a market scope", () => {
   assert.equal(eventFor("全球熔斷").marketScope, "global");
   assert.equal(eventFor("晶片荒").marketScope, undefined);
   assert.equal(eventFor("科技股年底重挫").marketScope, undefined);
-  assert.equal(catalog.events.filter((event) => event.marketScope).length, 72);
+  assert.equal(eventFor("聯準會升息後按兵不動", 3).marketScope, "us");
+  assert.equal(catalog.events.filter((event) => event.marketScope).length, 73);
+});
+
+test("ten current-news cards keep their approved directions, targets, angles and choice effects", () => {
+  const approved = [
+    ["美股代幣化試行", 2, "bullish", "橘貓幣", "川幣", 63000, -3, "獲利截圖跑得比查證快。"],
+    ["私募信貸流動性", 1, "bearish", "大摩", "00午靈", 24000, -1, "市場開始重新評估金融機構的融資風險。"],
+    ["2奈米量產營收", 1, "bullish", "護國神積", "皮衣算力", 28000, -2, "新增產能能不能順利交貨。"],
+    ["聯準會升息後按兵不動", 3, "bearish", "水龍頭成長股", "皮衣算力", 24000, -1, "繼續用偏高的成本算帳。"],
+    ["海運運價與載貨量背離", 3, "bullish", "貨櫃三雄聯盟", "00九八2欸", 24000, -1, "仍讓海運業務獲利走高。"],
+    ["皮衣算力獨立調查", 1, "bearish", "皮衣算力", "老AI解套聯盟", 28000, -2, "公司要花多久才能交代清楚。"],
+    ["日本手機直連低軌衛星", 1, "bullish", "低鬼衛星", "大摩", 28000, -2, "還得等測試和部署。"],
+    ["川幣週末抵押風險", 0, "bearish", "川幣", "橘貓幣", 36000, -2, "抵押部位的狀況還在查。"],
+    ["皮衣創辦人卸任", 0, "bearish", "皮衣算力", "老AI解套聯盟", 28000, -2, "都在等臨時團隊確認接下來怎麼走。"],
+    ["皮衣創辦人復任", 2, "bullish", "皮衣算力", "老AI解套聯盟", 49000, -3, "獨立調查仍會繼續。"],
+  ];
+  assert.equal(catalog.EVENT_COUNT, 290);
+  assert.equal(new Set(catalog.events.map((event) => event.id)).size, 290);
+  approved.forEach(([topic, lens, direction, primary, linked, cash, knowledge, ending], index) => {
+    const event = eventFor(topic, lens);
+    assert.equal(event.id, `event-${70 + index}-${lens}`);
+    assert.equal(catalog.events.filter((card) => card.topic === topic).length, 1);
+    assert.equal(event.marketDirection, direction);
+    assert.equal(event.marketScope, index === 3 ? "us" : undefined);
+    assert(event.body.endsWith(ending), `Incomplete copy for ${topic}`);
+    const targets = gameApi.eventTargetsForEvent(event);
+    assert.equal(targets.find((target) => target.role === "primary")?.name, primary);
+    assert.equal(targets.find((target) => target.role === "linked")?.name, linked);
+    const choices = gameApi.lifeChoicesForEvent(event);
+    assert.match(choices[0].desc, /NT\$ 1,000/);
+    assert.equal(choices[1].intelEffects.health, index === 3 ? 2 : 1);
+    assert.equal(choices[2].intelEffects.cash, cash);
+    assert.equal(choices[2].intelEffects.knowledge, knowledge);
+    assert.equal(event.lensEffect.primaryDurationBonusMonths, lens === 1 ? 3 : 0);
+  });
+});
+
+test("nine-year seeded decks are stable and draw current-news cards without repeating topics", () => {
+  const drawn = new Set();
+  for (let seed = 0; seed < 24; seed += 1) {
+    const deck = catalog.buildLifeEventDeck(seed, 9);
+    assert.equal(deck.length, 72);
+    assert.equal(new Set(deck.map((event) => event.topicId)).size, 72);
+    assert.deepEqual(deck.map((event) => event.id), catalog.buildLifeEventDeck(seed, 9).map((event) => event.id));
+    for (const event of deck) drawn.add(event.id);
+  }
+  assert(catalog.events.slice(280).every((event) => drawn.has(event.id)));
 });
 
 test("Taiwan and US market events reach every listed stock in that market", () => {

@@ -40,11 +40,20 @@ const bullishCount = events.filter((event) => event.marketDirection === "bullish
 const bearishCount = events.length - bullishCount;
 const fixedTopicCount = grouped.filter((group) => !advisorRules.has(group.topic)).length;
 const advisorEventCount = events.filter((event) => advisorRules.has(event.topic)).length;
+const topicCountsByCardCount = new Map();
+for (const group of grouped) {
+  const count = group.events.length;
+  topicCountsByCardCount.set(count, (topicCountsByCardCount.get(count) ?? 0) + 1);
+}
+const topicBreakdown = [...topicCountsByCardCount.entries()]
+  .sort(([left], [right]) => right - left)
+  .map(([cardCount, topicCount]) => `${topicCount} 個主題各 ${cardCount} 題`)
+  .join("、");
 
 const lines = [
   "# 《韭菜人生模擬器》核心事件多空條件",
   "",
-  `- 核心題目：${events.length} 題（${grouped.length} 個主題 × 每主題 4 種敘述角度）`,
+  `- 核心題目：${events.length} 題（${topicBreakdown}）`,
   `- 題庫靜態方向：偏多 ${bullishCount} 題、偏空 ${bearishCount} 題`,
   `- 固定方向主題：${fixedTopicCount} 個`,
   `- 投顧老師動態方向：${advisorRules.size} 個主題、${advisorEventCount} 題`,
@@ -77,7 +86,7 @@ const lines = [
   "",
   "> 下方「題庫方向」顯示人工審查表的靜態設定；遇到上述投顧老師主題時，實際遊戲會優先套用動態命中率規則。",
   "",
-  "## 280 題逐題對照",
+  `## ${events.length} 題逐題對照`,
   "",
 ];
 

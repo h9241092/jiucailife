@@ -1,4 +1,4 @@
-// Offline release checks for v1.1.6 through v1.1.8.
+// Offline regression checks for character traits, health, and the release version.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
@@ -103,8 +103,8 @@ const catalog = compile(fs.readFileSync("app/event-catalog.ts", "utf8"), {});
 const game = compile(moduleSource, { "./event-catalog": catalog, "react/jsx-runtime": { jsx: () => null, jsxs: () => null } });
 
 test("current version is synchronized and the v1.1.6 public release note stays intentionally minimal", () => {
-  const version = `v${JSON.parse(fs.readFileSync("package.json", "utf8")).version}`;
-  assert.equal(game.GAME_VERSION, version);
+  const version = game.GAME_VERSION;
+  assert.equal(version.toLowerCase(), `v${JSON.parse(fs.readFileSync("package.json", "utf8")).version}`);
   assert(readme.includes(`目前版本：\`${version}\``));
   assert(wiki.includes(`適用版本：\`${version}\``));
   const releaseNote = readme.slice(readme.indexOf("## v1.1.6"), readme.indexOf("## v1.1.5"));

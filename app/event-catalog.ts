@@ -501,9 +501,79 @@ const eligibleMoments = allMoments.filter((moment) => {
   return !retiredAssets.has(asset.name);
 });
 
-// 上線題庫保留 70 個通過多空、主標的與連動標的審查的核心主題；每個主題有四種判讀角度，共 280 題。
-// 九年人生共抽 72 題，因此整局最多只有 2 個核心題材需要以不同角度再次出現。
-const catalogMoments = eligibleMoments;
+// 舊題維持四種角度與原有順序。新時事各用一個已確認的角度，接在舊主題之後。
+const currentNewsMoments: (Moment & { lensIndex: 0 | 1 | 2 | 3 })[] = [
+  {
+    year: 2026, topic: "美股代幣化試行", lensIndex: 2, kind: "crypto",
+    asset: { category: "加密貨幣", name: "橘貓幣" },
+    headline: "美股搬上鏈，券商還沒下班",
+    context: "美國監管機關讓部分平台試行股票代幣化。合規平台還在說明哪些股票能交易，幣圈已經在猜下一波資金會往哪裡跑。獲利截圖跑得比查證快。",
+    meme: "股票才剛上鏈，群組已經幫你財富自由",
+  },
+  {
+    year: 2026, topic: "私募信貸流動性", lensIndex: 1, kind: "market",
+    asset: { category: "美股", name: "大摩" },
+    headline: "私募信貸看起來很穩，直到有人要拿回錢",
+    context: "金融穩定報告提醒，部分私募信貸基金用借來的錢做更多放款。貸款還沒到期，投資人卻可能先想拿回錢。市場開始重新評估金融機構的融資風險。",
+    meme: "報表上寫著有錢，現在問的是拿不拿得出來",
+  },
+  {
+    year: 2026, topic: "2奈米量產營收", lensIndex: 1, kind: "tech",
+    asset: { category: "台股", name: "護國神積" },
+    headline: "2 奈米開始貢獻營收，法說會終於有數字",
+    context: "護國神積公布季報，2 奈米已占當季晶圓營收的 8%，公司預期接下來會加快量產。市場現在要看的，是新增產能能不能順利交貨。",
+    meme: "上季問什麼時候量產，這季問能不能多給一點",
+  },
+  {
+    year: 2026, topic: "聯準會升息後按兵不動", lensIndex: 3, kind: "macro",
+    asset: { category: "美股", name: "水龍頭成長股" },
+    headline: "聯準會按暫停，成長股還在等降息",
+    context: "聯準會上次升息後，這次把利率維持在 3.75%～4%。部分資金原本等著更明確的降息訊號，等到的只有利率維持原位。需要大量融資的成長股，得繼續用偏高的成本算帳。",
+    meme: "等了整場記者會，利率還在原位",
+  },
+  {
+    year: 2026, topic: "海運運價與載貨量背離", lensIndex: 3, kind: "market",
+    asset: { category: "台股", name: "貨櫃三雄聯盟" },
+    headline: "貨沒多載，船公司的帳單倒是變厚了",
+    context: "國際航運龍頭公布季報，平均運價年增 46%，載貨量卻微減 0.8%。燃油和塞港成本也上升，但這一季運價帶來的收入，仍讓海運業務獲利走高。",
+    meme: "同一艘船，這趟能收更多運費",
+  },
+  {
+    year: 2026, topic: "皮衣算力獨立調查", lensIndex: 1, kind: "tech",
+    asset: { category: "美股", name: "皮衣算力" },
+    headline: "董事會啟動獨立調查，市場重估治理風險",
+    context: "皮衣算力董事會宣布，由獨立董事組成委員會，並聘請外部法律顧問展開調查。調查還沒有結論，投資人已開始追問，公司要花多久才能交代清楚。",
+    meme: "財報下週有日期，調查結果沒有",
+  },
+  {
+    year: 2026, topic: "日本手機直連低軌衛星", lensIndex: 1, kind: "tech",
+    asset: { category: "台股", name: "低鬼衛星" },
+    headline: "手機沒訊號，日本的衛星計畫先接通了",
+    context: "日本電信商和衛星公司宣布合作，籌備讓一般手機直接連上低軌衛星。專案取得約 10 億美元資助，供應商開始估算訂單。手機什麼時候真的能用，還得等測試和部署。",
+    meme: "訂單先收到，訊號再等等",
+  },
+  {
+    year: 2026, topic: "川幣週末抵押風險", lensIndex: 0, kind: "crypto",
+    asset: { category: "加密貨幣", name: "川幣" },
+    headline: "川幣週末跳水，補擔保品比發文還急",
+    context: "川幣週末急跌，市場注意到部分借款以川幣作為擔保。幣價再跌，借款人可能要補擔保品；補不出來，才可能觸發清算。群組已經有人喊抄底，抵押部位的狀況還在查。",
+    meme: "你以為在等反彈，借款平台在等你補錢",
+  },
+  {
+    year: 2026, topic: "皮衣創辦人卸任", lensIndex: 0, kind: "tech",
+    asset: { category: "美股", name: "皮衣算力" },
+    headline: "皮衣突然下台，財務長臨時接棒",
+    context: "皮衣算力宣布創辦人卸任執行長，由財務長暫代，董事會將尋找正式接班人。原本排好的產品和交付時程還在，客戶和投資人都在等臨時團隊確認接下來怎麼走。",
+    meme: "晶片照排產，法說會先換講者",
+  },
+  {
+    year: 2026, topic: "皮衣創辦人復任", lensIndex: 2, kind: "tech",
+    asset: { category: "美股", name: "皮衣算力" },
+    headline: "皮衣回鍋，市場先把接班折價買回來",
+    context: "董事會宣布創辦人復任執行長，臨時接班告一段落。先前因交接不確定而退場的部分資金開始回補，社群則忙著翻出上週喊賣的影片。獨立調查仍會繼續。",
+    meme: "上週說公司不能只靠一個人，這週又說還好那個人回來了",
+  },
+];
 
 type AuditedMarketSignal = { direction: MarketDirection; hint: string };
 
@@ -522,6 +592,7 @@ const marketScopeByTopic: Partial<Record<string, MarketScope>> = {
   "零利率與無限水龍頭": "us",
   "聯準會預防性降息": "us",
   "川普再度勝選": "us",
+  "聯準會升息後按兵不動": "us",
   "大而美減稅法案": "us",
   "全球熔斷": "global",
   "升息熊市": "global",
@@ -533,6 +604,16 @@ const marketScopeByTopic: Partial<Record<string, MarketScope>> = {
 // 題庫的價格方向由人工審查表決定，不再用標題關鍵字猜測。
 // hint 只補足因果線索，不直接把答案寫成「利多／利空」，讓玩家仍需自行判讀。
 const auditedMarketSignals: Record<string, AuditedMarketSignal> = {
+  "美股代幣化試行": { direction: "bullish", hint: "受限的股票代幣化試行提高鏈上交易需求想像，帶動加密市場風險買盤。" },
+  "私募信貸流動性": { direction: "bearish", hint: "贖回需求與槓桿提高金融機構的融資風險，壓低市場估值。" },
+  "2奈米量產營收": { direction: "bullish", hint: "先進製程開始貢獻營收，量產與交付預期帶動獲利信心。" },
+  "聯準會升息後按兵不動": { direction: "bearish", hint: "融資成本維持在偏高水準，壓抑仰賴融資的成長股估值。" },
+  "海運運價與載貨量背離": { direction: "bullish", hint: "運價增幅抵銷貨量微減和成本上升，帶動海運獲利。" },
+  "皮衣算力獨立調查": { direction: "bearish", hint: "調查時間與公司治理變數提高市場要求的風險折價。" },
+  "日本手機直連低軌衛星": { direction: "bullish", hint: "部署資金到位，上修低軌衛星供應鏈訂單預期。" },
+  "川幣週末抵押風險": { direction: "bearish", hint: "抵押品價格下跌引發補擔保品和潛在清算壓力。" },
+  "皮衣創辦人卸任": { direction: "bearish", hint: "暫代與尋找接班人期間，產品路線和交付預期面臨不確定性。" },
+  "皮衣創辦人復任": { direction: "bullish", hint: "創辦人復任緩解短期接班疑慮，部分資金回補。" },
   "AlphaGo震撼": { direction: "bullish", hint: "AI運算需求與產業投資預期同步升溫。" },
   "衛星訂單延後": { direction: "bearish", hint: "訂單延後拉長回款時間，高融資成本與增資稀釋壓低估值。" },
   "川普勝選交易": { direction: "bullish", hint: "減稅與基建期待帶動美國政策受惠股買盤。" },
@@ -634,29 +715,37 @@ const linkedAssetForMoment = (moment: Moment) => {
   return linked;
 };
 
-export const events: GameEvent[] = catalogMoments.flatMap((moment, momentIndex) =>
-  lenses.map((lens, lensIndex) => {
-    const marketSignal = auditedSignalForMoment(moment);
-    return {
-      id: `event-${momentIndex}-${lensIndex}`,
-      topicId: `topic-${momentIndex}`,
-      historicalYear: moment.year,
-      topic: moment.topic,
-      kind: moment.kind,
-      lensIndex,
-      lensEffect: lens.effect,
-      tag: `${moment.topic} · ${lens.tag}`,
-      title: `${moment.headline}｜${lens.title}`,
-      body: `${conciseContext(moment.context)}${marketSignal.hint}${lens.body}`,
-      quote: lens.quote(moment.meme),
-      source: lens.source,
-      marketDirection: marketSignal.direction,
-      marketScope: marketScopeByTopic[moment.topic],
-      linkedAsset: linkedAssetForMoment(moment),
-      choices: makeChoices(moment, lensIndex),
-    };
-  }),
-);
+function makeEvent(moment: Moment, momentIndex: number, lensIndex: number, fullBody?: string): GameEvent {
+  const lens = lenses[lensIndex];
+  const marketSignal = auditedSignalForMoment(moment);
+  return {
+    id: `event-${momentIndex}-${lensIndex}`,
+    topicId: `topic-${momentIndex}`,
+    historicalYear: moment.year,
+    topic: moment.topic,
+    kind: moment.kind,
+    lensIndex,
+    lensEffect: lens.effect,
+    tag: `${moment.topic} · ${lens.tag}`,
+    title: `${moment.headline}｜${lens.title}`,
+    body: fullBody ?? `${conciseContext(moment.context)}${marketSignal.hint}${lens.body}`,
+    quote: lens.quote(moment.meme),
+    source: lens.source,
+    marketDirection: marketSignal.direction,
+    marketScope: marketScopeByTopic[moment.topic],
+    linkedAsset: linkedAssetForMoment(moment),
+    choices: makeChoices(moment, lensIndex),
+  };
+}
+
+export const events: GameEvent[] = [
+  ...eligibleMoments.flatMap((moment, momentIndex) =>
+    lenses.map((_, lensIndex) => makeEvent(moment, momentIndex, lensIndex)),
+  ),
+  ...currentNewsMoments.map((moment, index) =>
+    makeEvent(moment, eligibleMoments.length + index, moment.lensIndex, moment.context),
+  ),
+];
 
 function stableHash(input: string) {
   let hash = 2166136261;
@@ -727,6 +816,6 @@ export function buildLifeEventDeck(seed: number, yearCount = 20): GameEvent[] {
 
 export const EVENT_COUNT = events.length;
 
-if (EVENT_COUNT !== 280) {
-  throw new Error(`事件題庫應為 280，實際為 ${EVENT_COUNT}`);
+if (EVENT_COUNT !== 290) {
+  throw new Error(`事件題庫應為 290，實際為 ${EVENT_COUNT}`);
 }

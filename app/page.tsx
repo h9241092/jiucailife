@@ -271,7 +271,7 @@ const nextPeriodButtonLabel = (game: Pick<Game, "season" | "month">) => game.sea
 const STARTING_AGE = 22;
 const FINAL_AGE = 31;
 const LIFE_YEAR_COUNT = FINAL_AGE - STARTING_AGE;
-const GAME_VERSION = "v1.1.8";
+const GAME_VERSION = "V1.1.9";
 const firstQuarterSteps = ["選職業", "第 1 則情報", "第 2 則情報", "春季結算"] as const;
 
 function FirstQuarterGuide({ step }: { step: number }) {

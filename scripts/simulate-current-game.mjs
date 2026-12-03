@@ -367,10 +367,10 @@ if (seedMode === 'random') {
 }
 const replaySeed = seedMode === 'random' ? randomSeeds[0] : seedMode === 'manifest' ? manifestRuns[0].seed : `${seedPrefix}-000001`;
 console.log(seedMode === 'random'
-  ? `v${app.GAME_VERSION.replace(/^v/,'')} local real-handler simulation: ${runsRequested} games / ${runsRequested} random unique seeds`
+  ? `${app.GAME_VERSION} local real-handler simulation: ${runsRequested} games / ${runsRequested} random unique seeds`
   : seedMode === 'manifest'
-    ? `v${app.GAME_VERSION.replace(/^v/,'')} local real-handler simulation: ${runsRequested} manifest games`
-  : `v${app.GAME_VERSION.replace(/^v/,'')} local real-handler simulation: ${runsRequested} games / ${runsRequested/policies.length} paired seeds`);
+    ? `${app.GAME_VERSION} local real-handler simulation: ${runsRequested} manifest games`
+  : `${app.GAME_VERSION} local real-handler simulation: ${runsRequested} games / ${runsRequested/policies.length} paired seeds`);
 // A replay must be identical; this also exercises both death and annual transitions in the pilot.
 for (const policy of policies) {
   const first = simulate(replaySeed,policy);
